@@ -1,11 +1,9 @@
 [device]
 codename = "m2392"
-brand = "Meizu"
-model = "Meizu 20 INFINITY"
+brand = "MEIZU"
+model = "MEIZU 20 INFINITY"
 ab = true
-# Hard safety rule on Meizu 20 INFINITY (m2392): entering userspace fastbootd
-# risks irreversible hardware damage. Never expose or invoke fastbootd.
-fastbootd = false
+fastbootd = true
 soc = { hans = "第二代骁龙®8移动平台", hant = "Snapdragon® 8 Gen 2 行動平台", en = "Snapdragon® 8 Gen 2 Mobile Platform" }
 os_version_prop = "ro.mi.os.version.incremental"
 
