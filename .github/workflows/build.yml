@@ -120,10 +120,24 @@ jobs:
           path: tools
       - name: Make the tools runnable
         run: chmod +x tools/skyward tools/skyward-pack
-      - name: Read the stock build the recovery is made on
+      - name: Prepare the stock recovery
         id: stock
-        run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p stock
+          if [ "${{ matrix.device }}" = "m2392" ]; then
+            gh release download m2392-stock-recovery-base \
+              -R gg767719046-source/skyward-m2392 \
+              --pattern "Flyme12.5.1.0A-recovery.img" \
+              --dir stock
+            echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
+            echo "recovery=4fbef94114465df59b4f6ccade7fbb4aae343eb9fc9718671b959e42ff0dbbd0" >> "$GITHUB_OUTPUT"
+          else
+            tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore the stock recovery
+        if: matrix.device != 'm2392'
         id: cache
         uses: actions/cache@v6
         with:
@@ -132,12 +146,17 @@ jobs:
       # Only what the recovery partition takes is read of the package,
       # which is several gigabytes in all.
       - name: Take the recovery partition out of the stock package
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: (matrix.device != 'm2392') && (steps.cache.outputs.cache-hit != 'true')
         run: tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" --out stock/recovery.img
       - name: Check the stock recovery
         env:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
-        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
+        run: |
+          if [ "${{ matrix.device }}" = "m2392" ]; then
+            echo "$RECOVERY  stock/Flyme12.5.1.0A-recovery.img" | sha256sum --check
+          else
+            echo "$RECOVERY  stock/recovery.img" | sha256sum --check
+          fi
       - name: Pack the recovery
         id: pack
         env:
@@ -147,9 +166,18 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
           name="skyward-$version-$DEVICE-$STOCK"
           mkdir out
-          tools/skyward-pack recovery --stock stock/recovery.img --binary tools/skyward --system-init tools/system-init \
+
+          BASE_IMG="stock/recovery.img"
+          MODULE_ARGS=()
+          if [ "$DEVICE" = "m2392" ]; then
+            BASE_IMG="stock/Flyme12.5.1.0A-recovery.img"
+            test -s resources/modules/cnss2_m2392.ko
+            MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
+          fi
+
+          tools/skyward-pack recovery --stock "$BASE_IMG" --binary tools/skyward --system-init tools/system-init \
             --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
-            --mono-license resources/fonts/KirkMono-OFL.txt --out "out/$name.img"
+            --mono-license resources/fonts/KirkMono-OFL.txt "${MODULE_ARGS[@]}" --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       # The image is the whole partition, flashed as it is, and most of it
       # is the room the recovery leaves empty; it is handed out zipped.
