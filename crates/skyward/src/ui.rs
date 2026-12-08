@@ -170,13 +170,13 @@ fn normal_max(max: u32) -> Result<u32> {
         Ok(u32::from_be_bytes(cell))
     };
     let Some((normal, full)) = NORMAL_MAX
-    .iter()
-    .find(|(normal, _)| node.join(normal).exists())
-else {
-    // Meizu BOE NT37290 is not a Xiaomi panel and has no mi,* brightness properties.
-    // Use the backlight device's max_brightness as its normal maximum.
-    return Ok(max);
-};
+        .iter()
+        .find(|(normal, _)| node.join(normal).exists())
+    else {
+        // Meizu BOE NT37290 is not a Xiaomi panel and has no mi,* brightness properties.
+        // Use the backlight device's max_brightness as its normal maximum.
+        return Ok(max);
+    };
     let (normal, full) = (cell(normal)?, cell(full)?);
     ensure!(normal > 0 && normal <= full, "panel {name}: normal maximum {normal} out of {full}");
     Ok((f64::from(max) * f64::from(normal) / f64::from(full)).round() as u32)
