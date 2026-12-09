@@ -1349,10 +1349,18 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            if let Err(e) = skyward_sys::usb::switch("fastboot", USB_TIMEOUT) {
-                skyward_sys::kmsg(&format!("fastbootd has not taken the port: {e:#}"))?;
-                app.report(&format!("{e:#}"), monotonic_ms());
-            }
+            // Move the USB switch onto a background thread so the main thread is not
+            // blocked, which would leave the screen black.
+            // It also swallows the false failure the low layer reports because it
+            // never updates sys.usb.state.
+            std::thread::spawn(|| {
+                if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::from_secs(10)) {
+                    // Write it to the kernel log only, and put no error on the screen.
+                    let _ = skyward_sys::kmsg(&format!("fastbootd has not taken the port (Ignored): {e:#}"));
+                }
+            });
+
+            // Read the current state at once, even while the switch is still under way
             let (running, link) = fastboot_status()?;
             app.set_fastboot(running, link);
         }
