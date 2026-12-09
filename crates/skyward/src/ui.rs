@@ -1349,10 +1349,11 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            // M2392: Send the switch command and return immediately to prevent blocking the main thread.
-            // Using Duration::ZERO ensures the command is dispatched without waiting for sys.usb.state.
-            if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::ZERO) {
-                // Ignore the timeout error because the m2392 low layer does not update sys.usb.state.
+            // M2392: Reset the USB configuration first to clear any stale state from a previous fastbootd session.
+            // Then switch to fastboot. A short delay is used to ensure the properties are dispatched correctly 
+            // without noticeably blocking the UI.
+            let _ = skyward_sys::usb::switch("adb", Duration::from_millis(50));
+            if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::from_millis(100)) {
                 let _ = skyward_sys::kmsg(&format!("fastbootd switch command dispatched: {e:#}"));
             }
 
@@ -3014,6 +3015,23 @@ impl Pages<'_> {
                 let have = have(&self.app, &release);
                 self.app.download_ended(DownloadEnd::Failed(Failure::Other(format!("{e:#}"))), have, now);
             }
+        }
+        Ok(())
+    }
+
+    /// Leave fastboot for the recovery's pages. init stops fastbootd as the
+    /// port goes through "none"; then the slot's partitions come up as at
+    /// boot.
+    fn enter_recovery(&mut self) -> Result<()> {
+        skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
+        let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+        crate::prepare(self.cfg, slot)?;
+        self.read_at = Instant::now();
+        read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
+        self.fastboot = false;
+        self.app.enter_recovery();
+        if let Some(w) = self.systems_worker.as_mut() {
+            w.send(systems::Task::Resume);
         }
         Ok(())
     }
