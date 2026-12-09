@@ -12,7 +12,7 @@ width = 1368
 height = 3192
 density = 560
 diagonal = 6.79
-corner_radius = 112
+corner_radius = 65
 
 [modules]
 # Search the recovery ramdisk first so the bundled CNSS2 module can override the stock module.
