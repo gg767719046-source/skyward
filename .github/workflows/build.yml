@@ -6,7 +6,6 @@ name: Build
 # it can build for one device alone.
 on:
   push:
-    branches: ["**"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
