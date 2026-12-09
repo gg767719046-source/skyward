@@ -1349,19 +1349,14 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            // M2392: Perform the USB switch in a background thread to prevent
-            // blocking the main thread and causing the UI to freeze or turn black.
-            // Ignore the false error caused by the lower layer not updating sys.usb.state.
-            std::thread::spawn(|| {
-                if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::from_secs(10)) {
-                    // M2392: Log the error to the kernel log only, without displaying
-                    // a red error message on the screen.
-                    let _ = skyward_sys::kmsg(&format!("fastbootd has not taken the port (Ignored): {e:#}"));
-                }
-            });
+            // M2392: Send the switch command and return immediately to prevent blocking the main thread.
+            // Using Duration::ZERO ensures the command is dispatched without waiting for sys.usb.state.
+            if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::ZERO) {
+                // Ignore the timeout error because the m2392 low layer does not update sys.usb.state.
+                let _ = skyward_sys::kmsg(&format!("fastbootd switch command dispatched: {e:#}"));
+            }
 
-            // M2392: Read the current status immediately, even while the background
-            // USB switch is still in progress.
+            // Read the state immediately. The main loop will poll every second until fastbootd runs.
             let (running, link) = fastboot_status()?;
             app.set_fastboot(running, link);
         }
@@ -2730,12 +2725,18 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => self.enter_recovery()?,
+            Effect::EnterRecovery => {
+                // M2392: fastbootd unmounts /firmware and does not restore it.
+                // Force a clean reboot to recovery to ensure all partitions are properly initialized.
+                skyward_sys::kmsg("m2392: Rebooting to recovery for a clean state after fastbootd")?;
+                // MUST clear the request to prevent looping back to fastboot.
+                self.done_with_request()?;
+                power(Target::Recovery)?;
+            },
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
     }
-
     /// The second system's work, which only a phone that can hold a second
     /// system has.
     fn systems(&mut self) -> Result<&mut systems::Worker> {
