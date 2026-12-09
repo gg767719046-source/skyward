@@ -2731,7 +2731,13 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => self.enter_recovery()?,
+            Effect::EnterRecovery => {
+                // m2392 (Meizu) specific: fastbootd unmounts /firmware and does not restore it.
+                // We force a reboot to recovery for a clean init process instead of a soft switch.
+                skyward_sys::kmsg("m2392: Rebooting to recovery for a clean state after fastbootd")?;
+                self.done_with_request()?;
+                power(Target::Recovery)?;
+            },
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
