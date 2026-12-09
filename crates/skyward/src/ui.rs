@@ -841,9 +841,9 @@ enum Incoming {
 fn answer(request: Request, fastboot: bool) -> Vec<Effect> {
     match (request, fastboot) {
         (Request::Fastboot, false) => vec![Effect::Reboot(Target::Fastboot)],
-// m2392 (Meizu) specific: a soft switch from fastbootd leaves /firmware unmounted.
-// We force a clean reboot to recovery to ensure all partitions are properly initialized.
-(Request::Recovery, true) => vec![Effect::Reboot(Target::Recovery)],
+        // m2392 (Meizu) specific: a soft switch from fastbootd leaves /firmware unmounted.
+        // We force a clean reboot to recovery to ensure all partitions are properly initialized.
+        (Request::Recovery, true) => vec![Effect::Reboot(Target::Recovery)],
         _ => Vec::new(),
     }
 }
