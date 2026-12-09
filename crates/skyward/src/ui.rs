@@ -3018,23 +3018,6 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Leave fastboot for the recovery's pages. init stops fastbootd as the
-    /// port goes through "none"; then the slot's partitions come up as at
-    /// boot.
-    fn enter_recovery(&mut self) -> Result<()> {
-        skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
-        let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-        crate::prepare(self.cfg, slot)?;
-        self.read_at = Instant::now();
-        read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
-        self.fastboot = false;
-        self.app.enter_recovery();
-        if let Some(w) = self.systems_worker.as_mut() {
-            w.send(systems::Task::Resume);
-        }
-        Ok(())
-    }
-
     /// Turn file transfer on or off. A port that something else has takes
     /// file transfer on, or leaves it, when it comes back to rest.
     fn file_transfer(&mut self, on: bool, now: u64) -> Result<()> {
