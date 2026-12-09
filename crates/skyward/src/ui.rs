@@ -841,9 +841,7 @@ enum Incoming {
 fn answer(request: Request, fastboot: bool) -> Vec<Effect> {
     match (request, fastboot) {
         (Request::Fastboot, false) => vec![Effect::Reboot(Target::Fastboot)],
-        // m2392 (Meizu) specific: a soft switch from fastbootd leaves /firmware unmounted.
-        // We force a clean reboot to recovery to ensure all partitions are properly initialized.
-        (Request::Recovery, true) => vec![Effect::Reboot(Target::Recovery)],
+        (Request::Recovery, true) => vec![Effect::EnterRecovery],
         _ => Vec::new(),
     }
 }
@@ -1351,18 +1349,19 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            // Move the USB switch onto a background thread so the main thread is not
-            // blocked, which would leave the screen black.
-            // It also swallows the false failure the low layer reports because it
-            // never updates sys.usb.state.
+            // M2392: Perform the USB switch in a background thread to prevent
+            // blocking the main thread and causing the UI to freeze or turn black.
+            // Ignore the false error caused by the lower layer not updating sys.usb.state.
             std::thread::spawn(|| {
                 if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::from_secs(10)) {
-                    // Write it to the kernel log only, and put no error on the screen.
+                    // M2392: Log the error to the kernel log only, without displaying
+                    // a red error message on the screen.
                     let _ = skyward_sys::kmsg(&format!("fastbootd has not taken the port (Ignored): {e:#}"));
                 }
             });
 
-            // Read the current state at once, even while the switch is still under way
+            // M2392: Read the current status immediately, even while the background
+            // USB switch is still in progress.
             let (running, link) = fastboot_status()?;
             app.set_fastboot(running, link);
         }
@@ -2731,13 +2730,7 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => {
-                // m2392 (Meizu) specific: fastbootd unmounts /firmware and does not restore it.
-                // We force a reboot to recovery for a clean init process instead of a soft switch.
-                skyward_sys::kmsg("m2392: Rebooting to recovery for a clean state after fastbootd")?;
-                self.done_with_request()?;
-                power(Target::Recovery)?;
-            },
+            Effect::EnterRecovery => self.enter_recovery()?,
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
@@ -3020,6 +3013,23 @@ impl Pages<'_> {
                 let have = have(&self.app, &release);
                 self.app.download_ended(DownloadEnd::Failed(Failure::Other(format!("{e:#}"))), have, now);
             }
+        }
+        Ok(())
+    }
+
+    /// Leave fastboot for the recovery's pages. init stops fastbootd as the
+    /// port goes through "none"; then the slot's partitions come up as at
+    /// boot.
+    fn enter_recovery(&mut self) -> Result<()> {
+        skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
+        let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
+        crate::prepare(self.cfg, slot)?;
+        self.read_at = Instant::now();
+        read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
+        self.fastboot = false;
+        self.app.enter_recovery();
+        if let Some(w) = self.systems_worker.as_mut() {
+            w.send(systems::Task::Resume);
         }
         Ok(())
     }
