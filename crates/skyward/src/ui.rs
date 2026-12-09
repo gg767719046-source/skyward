@@ -2730,15 +2730,7 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => {
-                // M2392: Reboot directly into recovery from fastbootd.
-                // Bypass the soft recovery transition to ensure a clean initialization.
-                if self.fastboot {
-                    power(Target::Recovery)?;
-                } else {
-                    self.enter_recovery()?;
-                }
-            }
+            Effect::EnterRecovery => self.enter_recovery()?,
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
