@@ -6,6 +6,7 @@ name: Build
 # it can build for one device alone.
 on:
   push:
+    branches: ["**"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -126,9 +127,10 @@ jobs:
         run: |
           mkdir -p stock
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            gh release download m2392-stock-recovery-base \
-              -R gg767719046-source/skyward-m2392 \
-              --pattern "Flyme12.5.1.0A-recovery.img" \
+            # Download the official m2392 recovery from this repository's stock-recovery release.
+            gh release download stock-recovery \
+              -R gg767719046-source/skyward \
+              --pattern "Flyme12.5.1.0A_recovery.img" \
               --dir stock
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
             echo "recovery=4fbef94114465df59b4f6ccade7fbb4aae343eb9fc9718671b959e42ff0dbbd0" >> "$GITHUB_OUTPUT"
@@ -152,7 +154,7 @@ jobs:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
         run: |
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            echo "$RECOVERY  stock/Flyme12.5.1.0A-recovery.img" | sha256sum --check
+            echo "$RECOVERY  stock/Flyme12.5.1.0A_recovery.img" | sha256sum --check
           else
             echo "$RECOVERY  stock/recovery.img" | sha256sum --check
           fi
@@ -169,7 +171,7 @@ jobs:
           BASE_IMG="stock/recovery.img"
           MODULE_ARGS=()
           if [ "$DEVICE" = "m2392" ]; then
-            BASE_IMG="stock/Flyme12.5.1.0A-recovery.img"
+            BASE_IMG="stock/Flyme12.5.1.0A_recovery.img"
             test -s resources/modules/cnss2_m2392.ko
             MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
           fi
