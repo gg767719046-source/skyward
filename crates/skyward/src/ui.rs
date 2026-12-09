@@ -1349,9 +1349,10 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            // M2392: Reset the USB configuration first to clear any stale state from a previous fastbootd session.
-            // Then switch to fastboot. A short delay is used to ensure the properties are dispatched correctly 
-            // without noticeably blocking the UI.
+            // m2392: Reset the USB configuration first, which clears stale state
+            // left by an earlier fastbootd session, and then switch to fastboot.
+            // The short delays let the properties be dispatched without blocking
+            // the UI.
             let _ = skyward_sys::usb::switch("adb", Duration::from_millis(50));
             if let Err(e) = skyward_sys::usb::switch("fastboot", Duration::from_millis(100)) {
                 let _ = skyward_sys::kmsg(&format!("fastbootd switch command dispatched: {e:#}"));
@@ -2727,8 +2728,8 @@ impl Pages<'_> {
                 self.app.set_mounts(self.mounts());
             }
             Effect::EnterRecovery => {
-                // M2392: fastbootd unmounts /firmware and does not restore it.
-                // Force a clean reboot to recovery to ensure all partitions are properly initialized.
+                // m2392: fastbootd unmounts /firmware and does not restore it, so
+                // reboot to recovery for a clean state.
                 skyward_sys::kmsg("m2392: Rebooting to recovery for a clean state after fastbootd")?;
                 // MUST clear the request to prevent looping back to fastboot.
                 self.done_with_request()?;
