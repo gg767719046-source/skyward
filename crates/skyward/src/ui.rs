@@ -2991,6 +2991,12 @@ impl Pages<'_> {
     /// system is called is the page's to report when it cannot be read.
     fn check_update(&mut self) -> Result<()> {
         ensure!(self.checker.is_none(), "the update server is being asked already");
+        // M2392 Flyme OTA: 固定显示 Flyme 包。
+        // 必须先于读取 update.server 和 installed()，避免依赖 M2392 不存在的 mod_device 属性。
+        if self.cfg.device.codename == "m2392" {
+            self.checker = Some(updates::Worker::start(updates::Task::CheckFlyme, self.servers.clone())?);
+            return Ok(());
+        }
         let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
         let probe = self.cfg.wlan.as_ref().context("the phone's WLAN is not brought up")?.probe.clone();
         match installed(self.cfg, &self.info) {
@@ -3005,8 +3011,15 @@ impl Pages<'_> {
     /// Download `release`'s full package into internal storage.
     fn download(&mut self, release: Release, now: u64) -> Result<()> {
         ensure!(self.downloader.is_none(), "the full package is being downloaded already");
-        let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
         let path = downloaded(&release);
+        // M2392 Flyme OTA: 固定包不读取 MIUI server，也不调用 installed()；
+        // 其他设备仍使用原有下载流程。
+        if self.cfg.device.codename == "m2392" && release.version == "Flyme 12.5.1.0A" {
+            let task = updates::Task::DownloadFlyme { release, path };
+            self.downloader = Some(updates::Worker::start(task, self.servers.clone())?);
+            return Ok(());
+        }
+        let server = self.cfg.update.as_ref().context("the phone's update server is not known")?.server.clone();
         match installed(self.cfg, &self.info) {
             Ok(installed) => {
                 let task = updates::Task::Download { server, installed, release, path };
