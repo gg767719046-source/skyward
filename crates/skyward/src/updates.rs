@@ -1,3 +1,4 @@
+
 //! Asking the phone maker's update server for the newest system and
 //! downloading its full package; and asking GitHub for Skyward's newest
 //! release, downloading its build for the phone and writing it into the
@@ -30,6 +31,14 @@ const RATE_OVER: Duration = Duration::from_secs(3);
 const TRIES: u32 = 5;
 const BETWEEN: Duration = Duration::from_secs(3);
 
+// M2392 Flyme OTA: 固定提供 Flyme 12.5.1.0A 完整包。
+// 上游同步时请保留本段常量及下方带有 M2392 Flyme OTA 标记的分支。
+const FLYME_VERSION: &str = "Flyme 12.5.1.0A";
+const FLYME_NAME: &str = "update.zip";
+const FLYME_URL: &str =
+    "https://download.meizu.com/Firmware/Flyme/mars/12.5.1.0/cn/20260121041444/06166b38/update.zip";
+const FLYME_MD5: &str = "0115a262f3ee4db1da48439006166b38";
+
 pub enum Task {
     /// Ask `server` for the newest system for `installed`. Where that
     /// fails, `probe`, the page that tells whether the network joined
@@ -38,6 +47,12 @@ pub enum Task {
     /// Download `release`'s full package to `path`; `server` is asked again
     /// for where it is when the addresses it gave have run out.
     Download { server: String, installed: Installed, release: Release, path: PathBuf },
+
+    // M2392 Flyme OTA: 固定包检查和下载，不依赖 MIUI Installed 信息。
+    CheckFlyme,
+    // M2392 Flyme OTA: 下载复用通用 fetch。
+    DownloadFlyme { release: Release, path: PathBuf },
+
     /// Ask GitHub for Skyward's newest release and its zip for the phone
     /// `codename` names; where that fails, `probe` says whether the network
     /// is why.
@@ -135,6 +150,58 @@ impl Worker {
                     let end = fetch(&servers, release.urls.clone(), &sum, &release.name, &path, &stopping, &using, &tell, &mut refused);
                     tell(Event::Ended(end));
                 }
+
+                // M2392 Flyme OTA: 固定版本，不向 MIUI OTA API 发起请求。
+                Task::CheckFlyme => {
+                    let a = http::agent(servers.clone());
+                    *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
+
+                    let mut release = Release {
+                        version: FLYME_VERSION.into(),
+                        name: FLYME_NAME.into(),
+                        urls: vec![FLYME_URL.into()],
+                        md5: FLYME_MD5.into(),
+                        size: "未知".into(),
+                        length: None,
+                    };
+
+                    // HEAD 只用于取得准确大小；失败不影响版本显示和后续下载。
+                    match release::length(&a, FLYME_URL) {
+                        Ok(length) => {
+                            release.length = Some(length);
+                            release.size =
+                                format!("{:.1}G", length as f64 / 1_073_741_824.0);
+                        }
+                        Err(e) => {
+                            let _ = skyward_sys::kmsg(&format!(
+                                "how long {} is: {e:#}",
+                                release.name
+                            ));
+                        }
+                    }
+
+                    tell(Event::Checked(Ok(Some(release))));
+                }
+
+                // M2392 Flyme OTA: 固定直链失败时按通用策略重试，
+                // 不重新请求 MIUI 服务，也不替换固定 URL。
+                Task::DownloadFlyme { release, path } => {
+                    let mut refused = |_a: &ureq::Agent| Again::Retry;
+                    let sum = Sum::Md5(release.md5.clone());
+                    let end = fetch(
+                        &servers,
+                        release.urls.clone(),
+                        &sum,
+                        &release.name,
+                        &path,
+                        &stopping,
+                        &using,
+                        &tell,
+                        &mut refused,
+                    );
+                    tell(Event::Ended(end));
+                }
+
                 Task::CheckSkyward { probe, codename } => {
                     let a = http::agent(servers.clone());
                     *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
