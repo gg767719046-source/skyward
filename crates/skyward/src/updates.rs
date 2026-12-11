@@ -147,7 +147,18 @@ impl Worker {
                         }
                     };
                     let sum = Sum::Md5(release.md5.clone());
-                    let end = fetch(&servers, release.urls.clone(), &sum, &release.name, &path, &stopping, &using, &tell, &mut refused);
+                    let end = fetch(
+                        &servers,
+                        release.urls.clone(),
+                        &sum,
+                        &release.name,
+                        &path,
+                        None,
+                        &stopping,
+                        &using,
+                        &tell,
+                        &mut refused,
+                    );
                     tell(Event::Ended(end));
                 }
 
@@ -183,8 +194,8 @@ impl Worker {
                     tell(Event::Checked(Ok(Some(release))));
                 }
 
-                // M2392 Flyme OTA: 固定直链失败时按通用策略重试，
-                // 不重新请求 MIUI 服务，也不替换固定 URL。
+                // M2392 Flyme OTA: 使用检查阶段取得的文件大小，
+                // 避免下载时重复发送 HEAD 请求。
                 Task::DownloadFlyme { release, path } => {
                     let mut refused = |_a: &ureq::Agent| Again::Retry;
                     let sum = Sum::Md5(release.md5.clone());
@@ -194,6 +205,7 @@ impl Worker {
                         &sum,
                         &release.name,
                         &path,
+                        release.length,
                         &stopping,
                         &using,
                         &tell,
@@ -235,7 +247,18 @@ impl Worker {
                         }
                     };
                     let sum = Sum::Sha256(build.sha256.clone());
-                    let end = match fetch(&servers, build.sources(located), &sum, &build.name, &path, &stopping, &using, &tell, &mut refused) {
+                    let end = match fetch(
+                        &servers,
+                        build.sources(located),
+                        &sum,
+                        &build.name,
+                        &path,
+                        None,
+                        &stopping,
+                        &using,
+                        &tell,
+                        &mut refused,
+                    ) {
                         // Stopping asked for as the last of it came is
                         // stopping still: nothing is written.
                         End::Downloaded if stopping.load(Ordering::Relaxed) => End::Stopped,
@@ -310,6 +333,7 @@ fn fetch(
     sum: &Sum,
     name: &str,
     path: &Path,
+    known_length: Option<u64>,
     stop: &AtomicBool,
     using: &Mutex<Option<ureq::Agent>>,
     tell: &dyn Fn(Event),
@@ -348,7 +372,28 @@ fn fetch(
             }
             last = Some((p, rate));
         };
-        let result = download::fetch(&a, &urls[url], path, sum, stop, &mut progress);
+
+        // M2392 Flyme OTA: 已知文件大小时跳过重复 HEAD 请求。
+        let result = match known_length {
+            Some(total) => download::fetch_known_length(
+                &a,
+                &urls[url],
+                path,
+                sum,
+                total,
+                stop,
+                &mut progress,
+            ),
+            None => download::fetch(
+                &a,
+                &urls[url],
+                path,
+                sum,
+                stop,
+                &mut progress,
+            ),
+        };
+
         // How far it came shows in the end, whatever stopped it.
         if let Some((p, rate)) = last {
             tell(Event::Progress(p, rate));
