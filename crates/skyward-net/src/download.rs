@@ -1,3 +1,4 @@
+
 //! Downloading a package whole: from where an earlier download of it
 //! stopped, over connections that may drop, and checked against the digest
 //! its server gave before it takes its own name.
@@ -116,22 +117,57 @@ fn hash_of<D: Digest>(file: &mut File, total: u64, stop: &AtomicBool, progress: 
 /// middle sends it all again.
 pub fn fetch(agent: &ureq::Agent, url: &str, path: &Path, sum: &Sum, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     match sum {
-        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, stop, progress),
-        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, stop, progress),
+        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, None, stop, progress),
+        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, None, stop, progress),
+    }
+}
+
+/// Download using a file length already obtained earlier.
+///
+/// This avoids sending another HEAD request before the GET request.
+pub fn fetch_known_length(
+    agent: &ureq::Agent,
+    url: &str,
+    path: &Path,
+    sum: &Sum,
+    total: u64,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    match sum {
+        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, Some(total), stop, progress),
+        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, Some(total), stop, progress),
     }
 }
 
 /// [`fetch`], with the digest by `D` in hex.
-fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: &str, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+fn fetch_as<D: Digest>(
+    agent: &ureq::Agent,
+    url: &str,
+    path: &Path,
+    sum: &str,
+    known_length: Option<u64>,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
     let part = partial(path);
     let dir = path.parent().context("a package's path is in a folder")?;
     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
-    let head = agent.head(url).call().context("ask the server about the package")?;
-    match head.status().as_u16() {
-        200 => {}
-        status => bail!(Refused(status)),
-    }
-    let total = content_length(head.headers()).context("the server does not say how long the package is")?;
+
+    // M2392 Flyme OTA: use the length already obtained during update
+    // checking, avoiding a second HEAD request.
+    let total = match known_length {
+        Some(total) => total,
+        None => {
+            let head = agent.head(url).call().context("ask the server about the package")?;
+            match head.status().as_u16() {
+                200 => {}
+                status => bail!(Refused(status)),
+            }
+            content_length(head.headers()).context("the server does not say how long the package is")?
+        }
+    };
+
     let mut file = OpenOptions::new().create(true).read(true).append(true).open(&part).with_context(|| format!("open {}", part.display()))?;
     let mut have = file.metadata().with_context(|| format!("read {}", part.display()))?.len();
     if have > total {
