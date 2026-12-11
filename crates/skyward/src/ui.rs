@@ -1584,7 +1584,8 @@ impl<'a> Pages<'a> {
             self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
         }
         self.scanned_at = Instant::now();
-        self.app.state.update_server = cfg.update.is_some();
+        // M2392 Flyme OTA: 即使没有 MIUI update 配置，也显示系统 OTA 页面。
+        self.app.state.update_server = cfg.update.is_some() || cfg.device.codename == "m2392";
         self.drive_at = Instant::now();
         Ok(())
     }
