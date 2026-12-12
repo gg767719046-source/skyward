@@ -1550,10 +1550,31 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            if let Err(e) = skyward_sys::usb::switch("fastboot", USB_TIMEOUT) {
-                skyward_sys::kmsg(&format!("fastbootd has not taken the port: {e:#}"))?;
-                app.report(&format!("{e:#}"), monotonic_ms());
+            if cfg.device.codename == "m2392" {
+                // m2392: 先切回 adb，清理上一次 fastbootd 遗留的 USB 状态。
+                let _ = skyward_sys::usb::switch(
+                    "adb",
+                    Duration::from_millis(50),
+                );
+
+                // 再切换到 fastbootd。
+                if let Err(e) = skyward_sys::usb::switch(
+                    "fastboot",
+                    Duration::from_millis(100),
+                ) {
+                    let _ = skyward_sys::kmsg(
+                        &format!("m2392: fastbootd USB switch failed: {e:#}")
+                    );
+                }
+            } else {
+                // 其他设备保持 main 原来的行为。
+                if let Err(e) = skyward_sys::usb::switch("fastboot", USB_TIMEOUT) {
+                    skyward_sys::kmsg(&format!("fastbootd has not taken the port: {e:#}"))?;
+                    app.report(&format!("{e:#}"), monotonic_ms());
+                }
             }
+
+            // 读取 fastbootd 状态，后续主循环仍然每秒检查。
             let (running, link) = fastboot_status()?;
             app.set_fastboot(running, link);
         }
@@ -3093,7 +3114,23 @@ impl Pages<'_> {
                 }
                 self.app.set_mounts(self.mounts());
             }
-            Effect::EnterRecovery => self.enter_recovery()?,
+            Effect::EnterRecovery => {
+                if self.cfg.device.codename == "m2392" {
+                    // m2392: fastbootd 退出后可能没有恢复 /firmware 挂载状态，
+                    // 因此重新启动 Recovery，确保系统状态干净。
+                    skyward_sys::kmsg(
+                        "m2392: Rebooting to recovery for a clean state after fastbootd"
+                    )?;
+
+                    // 清除已经处理完的请求，避免重启后再次进入 fastbootd。
+                    self.done_with_request()?;
+
+                    power(Target::Recovery)?;
+                } else {
+                    // 其他设备继续使用 main 原来的热切换逻辑。
+                    self.enter_recovery()?;
+                }
+            }
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
             Effect::Adb(on) => self.adb(on, now)?,
         }
