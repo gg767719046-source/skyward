@@ -4,7 +4,7 @@ brand = "MEIZU"
 model = "MEIZU 20 INFINITY"
 ab = true
 soc = { hans = "第二代骁龙®8移动平台", hant = "Snapdragon® 8 Gen 2 行動平台", en = "Snapdragon® 8 Gen 2 Mobile Platform" }
-os_version_prop = "ro.mi.os.version.incremental"
+os_version_prop = "ro.build.display.id"
 
 [display]
 # BOE NT37290 6.79" OLED panel (1368x3192 @ 120/60/30 Hz, 560 dpi).
@@ -12,7 +12,7 @@ width = 1368
 height = 3192
 density = 560
 diagonal = 6.79
-corner_radius = 112
+corner_radius = 65
 
 [modules]
 # Search the recovery ramdisk first so the bundled CNSS2 module can override the stock module.
