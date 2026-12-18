@@ -2,7 +2,7 @@
 //! recovery: the libraries their partitions were built against, and a
 //! service directory that knows the phone describes them.
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -294,11 +294,23 @@ fn register_again(registered: &[(String, String)]) -> Result<()> {
     let binder = skyward_binder::driver::Binder::open()?;
     let until = Instant::now() + REGISTER_TIMEOUT;
     for (name, service) in registered {
+        let mut back = true;
         while skyward_binder::service::find(&binder, name)?.is_none() {
-            ensure!(Instant::now() < until, "{name} has not registered again since init started {service} again");
+            if Instant::now() >= until {
+                // m2392: do not abort bring_up() when a pre-existing service such as
+                // vendor.health-recovery fails to re-register after soft-switching from fastbootd;
+                // otherwise services::start() and keys::start() are skipped and decrypt/WLAN break.
+                skyward_sys::kmsg(&format!(
+                    "m2392: {name} has not registered again since init started {service} again; continuing"
+                ))?;
+                back = false;
+                break;
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
-        skyward_sys::kmsg(&format!("{name} registered again from {service}"))?;
+        if back {
+            skyward_sys::kmsg(&format!("{name} registered again from {service}"))?;
+        }
     }
     Ok(())
 }
