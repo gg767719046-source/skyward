@@ -3477,6 +3477,27 @@ impl Pages<'_> {
             });
             self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
         }
+        // m2392: start MTP when soft-switching back from fastbootd if boot skipped it,
+        // keeping self.transfer in sync with app.state.file_transfer so toggling MTP won't panic.
+        if self.app.state.file_transfer && self.transfer.is_none() {
+            match Transfer::start(self.cfg, &self.info, self.app.state.zone()) {
+                Ok(t) => {
+                    self.transfer = Some(t);
+                    if let Err(e) = skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT) {
+                        skyward_sys::kmsg(&format!("the port did not take file transfer: {e:#}"))?;
+                        self.app.report(&format!("{e:#}"), monotonic_ms());
+                    }
+                }
+                Err(e) => {
+                    skyward_sys::kmsg(&format!("file transfer did not start: {e:#}"))?;
+                    self.app.file_transfer_failed(
+                        false,
+                        &skyward_ui::fmt::transfer_failed(self.app.state.lang, &format!("{e:#}")),
+                        monotonic_ms(),
+                    );
+                }
+            }
+        }
         self.read_at = Instant::now();
         read_details(self.cfg, &mut self.info, &mut self.unread.details, &mut self.app)?;
         self.fastboot = false;
