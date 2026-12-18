@@ -259,7 +259,8 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         status_x: dp(37.0),
         status_right: dp(40.0),
         status_bolt_right: dp(36.0),
-        status_cy: dp(25.7),
+        // m2392: punch-hole center is at y=65 px (18.6 dp at 560 dpi), not 25.7 dp.
+        status_cy: dp(18.6),
         status_px: dp(14.1),
     }
 }
