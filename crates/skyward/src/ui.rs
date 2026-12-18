@@ -1279,7 +1279,8 @@ pub fn run(cfg: &DeviceConfig, programs: &[Service], font: &Path, mono: &Path, k
 struct Pages<'a> {
     cfg: &'a DeviceConfig,
     /// The phone's own programs that the recovery keeps running.
-    programs: &'a [Service],
+    // m2392: owned Vec so soft-switching back from fastbootd can retain services from prepare().
+    programs: Vec<Service>,
     /// What misc asked for as the recovery started.
     request: bcb::Request,
     /// Where each frame shown is written as well.
@@ -1540,7 +1541,8 @@ impl<'a> Pages<'a> {
         let fastboot = first == Screen::Fastboot;
         let port_at = Instant::now();
         let mut transfer: Option<Transfer> = None;
-        if app.state.file_transfer {
+        // m2392: skip starting MTP when booting directly into fastbootd so it doesn't contest USB.
+        if app.state.file_transfer && !(fastboot && cfg.device.codename == "m2392") {
             match Transfer::start(cfg, &info, app.state.zone()) {
                 Ok(t) => transfer = Some(t),
                 Err(e) => {
@@ -1550,7 +1552,11 @@ impl<'a> Pages<'a> {
             }
         }
         if fastboot {
-            if let Err(e) = skyward_sys::usb::switch("fastboot", USB_TIMEOUT) {
+            if cfg.device.codename == "m2392" {
+                // m2392: fastbootd takes ~10s to open functionfs; skip blocking 5s on sys.usb.state == "none".
+                let _ = skyward_sys::usb::switch("adb", Duration::from_millis(50));
+                let _ = skyward_sys::usb::switch("fastboot", Duration::from_millis(100));
+            } else if let Err(e) = skyward_sys::usb::switch("fastboot", USB_TIMEOUT) {
                 skyward_sys::kmsg(&format!("fastbootd has not taken the port: {e:#}"))?;
                 app.report(&format!("{e:#}"), monotonic_ms());
             }
@@ -1601,7 +1607,7 @@ impl<'a> Pages<'a> {
         }
         Ok(Pages {
             cfg,
-            programs,
+            programs: programs.to_vec(),
             dump,
             app,
             info,
@@ -1707,7 +1713,7 @@ impl<'a> Pages<'a> {
                             self.decryptor = Some(Decryptor::start(decrypt::Job::Open)?);
                             self.pending = Some(wanted);
                         }
-                        Needs::Nothing | Needs::Cache => self.installer = Some(install_asked(self.programs, &self.app, wanted)?),
+                        Needs::Nothing | Needs::Cache => self.installer = Some(install_asked(&self.programs, &self.app, wanted)?),
                     }
                 }
             }
@@ -2131,7 +2137,7 @@ impl<'a> Pages<'a> {
     /// The mount page shows the partitions as they are when it opens and
     /// after each change; why they cannot be read is the page's to say.
     fn mounts(&self) -> Result<Vec<skyward_ui::app::MountRow>, String> {
-        read_mounts(self.programs).map_err(|e| format!("{e:#}"))
+        read_mounts(&self.programs).map_err(|e| format!("{e:#}"))
     }
 }
 
@@ -2723,7 +2729,7 @@ impl Pages<'_> {
                     self.app.asked_locked(user, now);
                     self.pending = Some(wanted);
                 }
-                _ => self.installer = Some(install_asked(self.programs, &self.app, wanted)?),
+                _ => self.installer = Some(install_asked(&self.programs, &self.app, wanted)?),
             }
         }
         Ok(())
@@ -3448,7 +3454,12 @@ impl Pages<'_> {
     fn enter_recovery(&mut self) -> Result<()> {
         skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-        crate::prepare(self.cfg, slot)?;
+        // m2392: keep key/decryption programs returned by prepare() after soft-switching back.
+        for p in crate::prepare(self.cfg, slot)? {
+            if !self.programs.iter().any(|existing| existing.path == p.path) {
+                self.programs.push(p);
+            }
+        }
         self.read_at = Instant::now();
         read_details(self.cfg, &mut self.info, &mut self.unread.details, &mut self.app)?;
         self.fastboot = false;
