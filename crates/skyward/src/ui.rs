@@ -3460,6 +3460,23 @@ impl Pages<'_> {
                 self.programs.push(p);
             }
         }
+        // m2392: recreate the WLAN worker after prepare() mounts the VNDK apex so
+        // wpa_supplicant gets /apex/com.android.vndk.v33/lib64 after soft-switching from fastbootd.
+        if let Some(w) = &self.cfg.wlan {
+            self.wlan = None;
+            let modules = self
+                .cfg
+                .modules
+                .sources
+                .iter()
+                .map(|s| skyward_modules::source_dir(s))
+                .collect::<Result<Vec<_>>>()?;
+            let libraries = secure::libraries().unwrap_or_else(|e| {
+                let _ = skyward_sys::kmsg(&format!("the vendor interface's libraries are not open: {e:#}"));
+                None
+            });
+            self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+        }
         self.read_at = Instant::now();
         read_details(self.cfg, &mut self.info, &mut self.unread.details, &mut self.app)?;
         self.fastboot = false;
