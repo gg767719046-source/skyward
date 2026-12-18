@@ -40,7 +40,9 @@ const DIRECTORY_PROGRAM: &str = "/system/bin/servicemanager";
 const SERVICE_PIDS: &str = "init.svc_debug_pid.";
 
 /// How long a service init starts again may take to register again.
-const REGISTER_TIMEOUT: Duration = Duration::from_secs(10);
+// m2392: shorten re-registration timeout from 10s to 2s so soft-switching from
+// fastbootd does not stall waiting on vendor.health-recovery.
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long init may take to see a service it stopped gone.
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
