@@ -130,8 +130,9 @@ jobs:
           # into the ramdisk, so a full OTA package can be sideloaded from
           # the image built here. The merge touches that one program and four
           # libraries and leaves every other entry of the ramdisk byte for
-          # byte as Flyme shipped it. It is kept under the name every device
-          # uses, so the steps after this one need no special case.
+          # byte as Flyme shipped it. It is the whole partition, AVB footer
+          # and all, and is kept under the name every device uses, so the
+          # steps after this one need no special case.
           if [ "${{ matrix.device }}" = "m2392" ]; then
             gh release download stock-recovery \
               -R gg767719046-source/skyward \
@@ -139,7 +140,7 @@ jobs:
               --dir stock
             mv stock/recovery_m2392_ue_sideload.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=85cba2bc0e82bad9e38929e642d74ee68c4cd1ff4d6d875edbd0e4414e567b19" >> "$GITHUB_OUTPUT"
+            echo "recovery=f4be95a8390d48ad2278a6edf42ef0849767500df71f9b33ebd2c795d22f7269" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
