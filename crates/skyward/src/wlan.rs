@@ -929,16 +929,30 @@ fn set_stable_mac(interface: &str) {
     }
 }
 
-// m2392: FNV-1a 64-bit hash of `androidboot.serialno` with locally administered prefix 0x02.
+/// The serial number, where the phone keeps it: a bootconfig entry on
+/// Android 12 and later, the kernel command line on older ones.
+fn serialno() -> Option<String> {
+    if let Ok(text) = fs::read_to_string("/proc/bootconfig") {
+        for line in text.lines() {
+            let mut parts = line.splitn(2, '=');
+            if parts.next().map(str::trim) != Some("androidboot.serialno") {
+                continue;
+            }
+            let Some(raw) = parts.next() else { continue };
+            let value = raw.trim().trim_matches('"');
+            if !value.is_empty() {
+                return Some(value.to_owned());
+            }
+        }
+    }
+    fs::read_to_string("/proc/cmdline").ok()?.split_whitespace().find_map(|token| {
+        token.strip_prefix("androidboot.serialno=").map(|v| v.trim_matches('"').to_owned())
+    })
+}
+
+/// m2392: FNV-1a 64-bit hash of the serial number with locally administered prefix 0x02.
 fn derived_mac() -> [u8; 6] {
-    let seed = fs::read_to_string("/proc/cmdline")
-        .ok()
-        .and_then(|line| {
-            line.split_whitespace()
-                .find_map(|tok| tok.strip_prefix("androidboot.serialno="))
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| "m2392-skyward".to_owned());
+    let seed = serialno().unwrap_or_else(|| "m2392-skyward".to_owned());
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in seed.bytes() {
         hash ^= u64::from(b);
