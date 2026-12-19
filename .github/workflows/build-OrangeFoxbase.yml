@@ -1,8 +1,12 @@
-name: Build (OrangeFox)
+name: Build
 
-# m2392: Separate manual workflow using OrangeFox-R11.3 as the recovery base
-# so it can coexist with build.yml without competing on tag releases.
+# Every push is linted and tested, and the recovery is built for every
+# device in devices/, each image zipped. A tag starting with v publishes
+# those zips as a release, each shown as the phone it is for. Run by hand,
+# it can build for one device alone.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       device:
@@ -121,14 +125,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p stock
+          # m2392 builds on the stock Flyme recovery with OrangeFox's
+          # update_engine_sideload and the libraries it needs already merged
+          # into the ramdisk, so a full OTA package can be sideloaded from
+          # the image built here. The merge touches that one program and
+          # four libraries, and leaves every other entry of the ramdisk
+          # byte for byte as Flyme shipped it.
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            # m2392: Use OrangeFox-R11.3 as the recovery ramdisk base so its
-            # bundled update_engine_sideload / ueventd can flash official packages.
-            gh release download OrangeFox-recovery \
-              -R gg767719046-source/skyward \
-              --pattern "OrangeFox-R11.3-m2392.img" \
+            gh release download m2392-stock-recovery-base \
+              -R gg767719046-source/skyward-m2392 \
+              --pattern "recovery_m2392_ue_sideload.img" \
               --dir stock
-            echo "recovery=e2008d146eef18be368cdcaa328d99a614bb74f63844f5f008d5454e2ca6457a" >> "$GITHUB_OUTPUT"
+            echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
+            echo "recovery=85cba2bc0e82bad9e38929e642d74ee68c4cd1ff4d6d875edbd0e4414e567b19" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
@@ -149,7 +158,7 @@ jobs:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
         run: |
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            echo "$RECOVERY  stock/OrangeFox-R11.3-m2392.img" | sha256sum --check
+            echo "$RECOVERY  stock/recovery_m2392_ue_sideload.img" | sha256sum --check
           else
             echo "$RECOVERY  stock/recovery.img" | sha256sum --check
           fi
@@ -159,16 +168,14 @@ jobs:
           DEVICE: ${{ matrix.device }}
           STOCK: ${{ steps.stock.outputs.version }}
         run: |
-          # m2392: Use workspace version from Cargo.toml when not triggered by a tag
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"; fi
-          # m2392: Omit base suffix for OrangeFox builds
-          if [ -n "$STOCK" ]; then name="skyward-$version-$DEVICE-$STOCK"; else name="skyward-$version-$DEVICE"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
+          name="skyward-$version-$DEVICE-$STOCK"
           mkdir out
 
           BASE_IMG="stock/recovery.img"
           MODULE_ARGS=()
           if [ "$DEVICE" = "m2392" ]; then
-            BASE_IMG="stock/OrangeFox-R11.3-m2392.img"
+            BASE_IMG="stock/recovery_m2392_ue_sideload.img"
             test -s resources/modules/cnss2_m2392.ko
             MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
           fi
