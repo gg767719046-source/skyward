@@ -126,13 +126,16 @@ jobs:
         run: |
           mkdir -p stock
           # m2392 builds on the stock Flyme recovery with OrangeFox's
-          # update_engine_sideload and the libraries it needs already merged
-          # into the ramdisk, so a full OTA package can be sideloaded from
-          # the image built here. The merge touches that one program and four
-          # libraries and leaves every other entry of the ramdisk byte for
-          # byte as Flyme shipped it. It is the whole partition, AVB footer
-          # and all, and is kept under the name every device uses, so the
-          # steps after this one need no special case.
+          # update_engine_sideload added, so a full OTA package can be
+          # sideloaded from the image built here. It rides its own linker
+          # and its own libraries under /system/ue, because the private
+          # libraries it needs have no stable ABI and mixing Android 14
+          # ones with the Android 13 ones Flyme ships segfaults. The path
+          # every caller uses stays a program that hands over to it, and
+          # the rest of the ramdisk is byte for byte as Flyme shipped it.
+          # It is the whole partition, AVB footer and all, and is kept under
+          # the name every device uses, so the steps after this one need no
+          # special case.
           if [ "${{ matrix.device }}" = "m2392" ]; then
             gh release download stock-recovery \
               -R gg767719046-source/skyward \
@@ -140,7 +143,7 @@ jobs:
               --dir stock
             mv stock/recovery_m2392_ue_sideload.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=f4be95a8390d48ad2278a6edf42ef0849767500df71f9b33ebd2c795d22f7269" >> "$GITHUB_OUTPUT"
+            echo "recovery=46eb2c004e6eae0082262ef6a7bc116c8e278320177de7a49db17c175d2b46dc" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
