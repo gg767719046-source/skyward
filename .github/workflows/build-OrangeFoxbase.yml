@@ -154,8 +154,8 @@ jobs:
             echo "$RECOVERY  stock/recovery.img" | sha256sum --check
           fi
       # m2392: Recompress the OrangeFox ramdisk into standard LZ4 legacy format
-      # before running skyward-pack to avoid `lz4 decode: BlockTooBig`, while
-      # preserving any trailing AVB vbmeta block and footer.
+      # before running skyward-pack to avoid `lz4 decode: BlockTooBig`, relocating
+      # the AVB vbmeta block and updating the trailing 64-byte AVBf footer if needed.
       - name: Recompress OrangeFox ramdisk to standard LZ4 legacy
         if: matrix.device == 'm2392'
         run: |
@@ -174,15 +174,14 @@ jobs:
           ramdisk = bytes(data[r_off:r_off + ramdisk_size])
           print(f"header_version={header_version} header_size={header_size} kernel_size={kernel_size} ramdisk_size={ramdisk_size} magic={ramdisk[:4].hex()}")
 
-          # Preserve AVB vbmeta block + 64-byte footer if present at end of partition.
-          keep_from = len(data)
-          if len(data) >= 64 and data[-64:-60] == b"AVBf":
-              orig_img_size, vbmeta_offset, vbmeta_size = struct.unpack_from(">3Q", data, len(data) - 64 + 12)
-              if 0 < vbmeta_offset < len(data):
-                  keep_from = vbmeta_offset
-              else:
-                  keep_from = len(data) - 64
-              print(f"AVB footer found: orig_img_size={orig_img_size} vbmeta_offset={vbmeta_offset} vbmeta_size={vbmeta_size} keep_from={keep_from}")
+          # Read AVB footer and vbmeta block before overwriting anything.
+          has_avb = len(data) >= 64 and data[-64:-60] == b"AVBf"
+          vbmeta_blob = b""
+          footer_off = len(data) - 64
+          if has_avb:
+              orig_img_size, vbmeta_offset, vbmeta_size = struct.unpack_from(">3Q", data, footer_off + 12)
+              vbmeta_blob = bytes(data[vbmeta_offset:vbmeta_offset + vbmeta_size])
+              print(f"AVB footer found: orig_img_size={orig_img_size} vbmeta_offset={vbmeta_offset} vbmeta_size={vbmeta_size}")
           else:
               print("warning: no AVBf footer found at end of image")
 
@@ -209,10 +208,24 @@ jobs:
           print(f"recompressed ramdisk: {len(new_ramdisk)} bytes magic={new_ramdisk[:4].hex()}")
 
           end = r_off + len(new_ramdisk)
-          assert end <= keep_from, f"recompressed ramdisk overlaps tail/AVB: {end} > {keep_from}"
+          aligned_end = (end + page - 1) // page * page
           struct.pack_into("<I", data, 0x0C, len(new_ramdisk))
-          data[r_off:end] = new_ramdisk
-          data[end:keep_from] = b"\x00" * (keep_from - end)
+
+          if has_avb:
+              assert aligned_end + len(vbmeta_blob) <= footer_off, (
+                  f"recompressed ramdisk + vbmeta too big: {aligned_end + len(vbmeta_blob)} > {footer_off}"
+              )
+              data[r_off:end] = new_ramdisk
+              data[end:aligned_end] = b"\x00" * (aligned_end - end)
+              data[aligned_end:aligned_end + len(vbmeta_blob)] = vbmeta_blob
+              data[aligned_end + len(vbmeta_blob):footer_off] = b"\x00" * (footer_off - (aligned_end + len(vbmeta_blob)))
+              struct.pack_into(">2Q", data, footer_off + 12, aligned_end, aligned_end)
+              print(f"relocated AVB vbmeta to {aligned_end} and updated footer")
+          else:
+              assert end <= len(data), f"recompressed ramdisk too big: {end} > {len(data)}"
+              data[r_off:end] = new_ramdisk
+              data[end:] = b"\x00" * (len(data) - end)
+
           src.write_bytes(data)
           PY
       - name: Pack the recovery
