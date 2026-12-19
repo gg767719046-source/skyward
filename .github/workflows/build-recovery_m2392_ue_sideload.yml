@@ -128,14 +128,16 @@ jobs:
           # m2392 builds on the stock Flyme recovery with OrangeFox's
           # update_engine_sideload and the libraries it needs already merged
           # into the ramdisk, so a full OTA package can be sideloaded from
-          # the image built here. The merge touches that one program and
-          # four libraries, and leaves every other entry of the ramdisk
-          # byte for byte as Flyme shipped it.
+          # the image built here. The merge touches that one program and four
+          # libraries and leaves every other entry of the ramdisk byte for
+          # byte as Flyme shipped it. It is kept under the name every device
+          # uses, so the steps after this one need no special case.
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            gh release download m2392-stock-recovery-base \
-              -R gg767719046-source/skyward-m2392 \
+            gh release download stock-recovery \
+              -R gg767719046-source/skyward \
               --pattern "recovery_m2392_ue_sideload.img" \
               --dir stock
+            mv stock/recovery_m2392_ue_sideload.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
             echo "recovery=85cba2bc0e82bad9e38929e642d74ee68c4cd1ff4d6d875edbd0e4414e567b19" >> "$GITHUB_OUTPUT"
           else
@@ -156,12 +158,7 @@ jobs:
       - name: Check the stock recovery
         env:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
-        run: |
-          if [ "${{ matrix.device }}" = "m2392" ]; then
-            echo "$RECOVERY  stock/recovery_m2392_ue_sideload.img" | sha256sum --check
-          else
-            echo "$RECOVERY  stock/recovery.img" | sha256sum --check
-          fi
+        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
       - name: Pack the recovery
         id: pack
         env:
@@ -172,15 +169,13 @@ jobs:
           name="skyward-$version-$DEVICE-$STOCK"
           mkdir out
 
-          BASE_IMG="stock/recovery.img"
           MODULE_ARGS=()
           if [ "$DEVICE" = "m2392" ]; then
-            BASE_IMG="stock/recovery_m2392_ue_sideload.img"
             test -s resources/modules/cnss2_m2392.ko
             MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
           fi
 
-          tools/skyward-pack recovery --stock "$BASE_IMG" --binary tools/skyward --system-init tools/system-init \
+          tools/skyward-pack recovery --stock "stock/recovery.img" --binary tools/skyward --system-init tools/system-init \
             --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
             --mono-license resources/fonts/KirkMono-OFL.txt "${MODULE_ARGS[@]}" --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
