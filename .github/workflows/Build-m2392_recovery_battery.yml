@@ -150,7 +150,7 @@ jobs:
               --dir stock
             mv stock/m2392_recovery_battery.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=bf9043874a70ba6480a53c0fc73961e31f45a5f747592ea51f1e689f215228f3" >> "$GITHUB_OUTPUT"
+            echo "recovery=f062fcfcd2045d52e826275b5af6c647bf355ab047790476c65882a2f0a6c386" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
