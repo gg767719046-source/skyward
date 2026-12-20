@@ -1,4 +1,4 @@
-name: Build
+name: Build-recovery_m2392_ue_sideload
 
 # Every push is linted and tested, and the recovery is built for every
 # device in devices/, each image zipped. A tag starting with v publishes
