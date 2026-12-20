@@ -80,21 +80,6 @@ kernel_prefix = "5."
 user = "root"
 groups = ["root", "system"]
 
-# On Virtual A/B phones update_engine cancels any previous snapshot update
-# before it touches the target slot, and that step opens
-# /metadata/ota/snapshots to enumerate stale snapshot state. With the
-# directory absent the opendir fails with ENOENT, the in-recovery fallback
-# to overwriting the target slot directly is aborted, and a full package
-# ends at Engine(7) without a byte written. Mount metadata and create the
-# directory once at startup.
-[[service]]
-path = "/vendor/bin/sh"
-args = ["-c", "mkdir -p /metadata; mount -t f2fs /dev/block/bootdevice/by-name/metadata /metadata 2>/dev/null; mkdir -p /metadata/ota/snapshots"]
-libraries = ["/system/lib64", "/vendor/lib64"]
-oneshot = true
-user = "root"
-groups = ["root", "system"]
-
 # WLAN: WCN7850 on PCIe driven by qca_cld3_kiwi_v2 over cnss2.
 # WCNSS_qcom_cfg.ini lives in /vendor/etc/wifi/kiwi_v2/; persist is already
 # mounted at /mnt/vendor/persist, and kiwi_v2/wlan_mac.bin is optional (absent
