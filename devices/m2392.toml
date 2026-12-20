@@ -64,8 +64,19 @@ groups = ["system"]
 [[service]]
 path = "/vendor/bin/sh"
 args = ["-c", "if [ -w /sys/kernel/boot_adsp/boot ]; then echo 1 > /sys/kernel/boot_adsp/boot; else for r in /sys/class/remoteproc/remoteproc*; do case $(cat \"$r/name\" 2>/dev/null) in *adsp*) [ \"$(cat \"$r/state\" 2>/dev/null)\" = running ] || echo start > \"$r/state\"; break ;; esac; done; fi; exit 0"]
-libraries = ["/system/lib64", "/vendor/lib64"]
+libraries = ["/vendor/lib64", "/system/lib64"]
 oneshot = true
+user = "root"
+groups = ["root", "system"]
+
+# m2392: Disable false-positive liquid presence detection (LPD) on stock Flyme 12
+# (Linux 5.15) so charging does not stop ~20s after plugging in. The ADSP charger
+# firmware re-enables lpd_en after plug-in, so keep checking while recovery runs.
+[[service]]
+path = "/vendor/bin/sh"
+args = ["-c", "while true; do if [ -w /sys/class/qcom-battery/moisture_detection_en ]; then [ \"$(cat /sys/class/qcom-battery/moisture_detection_en 2>/dev/null)\" = 0 ] || { echo 0 > /sys/class/qcom-battery/moisture_detection_en; echo 1 > /sys/class/qcom-battery/charging_enabled 2>/dev/null; }; fi; sleep 5; done"]
+libraries = ["/system/lib64", "/vendor/lib64"]
+kernel_prefix = "5."
 user = "root"
 groups = ["root", "system"]
 

@@ -765,6 +765,9 @@ fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
         ensure!(Instant::now() < until, "the driver made no {} in {} seconds", cfg.interface, INTERFACE_WAIT.as_secs());
         thread::sleep(INTERFACE_POLL);
     }
+    // m2392: assign a stable locally administered MAC before bringing the interface up
+    // so WiFi keeps the same address across reboots when stock DMS/wlan_mac.bin is absent.
+    set_stable_mac(&cfg.interface);
     // The driver makes its interface before it will take it up: on a cold
     // start it is still handing the chip its firmware, and the open answers
     // busy until that ends, seconds after the interface appears. Waiting
@@ -882,4 +885,79 @@ fn end(child: &mut Child, control: Option<&Control>) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+// m2392: derive a deterministic locally administered unicast MAC from
+// `androidboot.serialno` and apply it via SIOCSIFHWADDR before `set_up`.
+// Errors are logged to kmsg and do not block WLAN startup on other devices.
+fn set_stable_mac(interface: &str) {
+    let mac = derived_mac();
+    let name = interface.as_bytes();
+    if name.is_empty() || name.len() >= libc::IFNAMSIZ {
+        let _ = skyward_sys::kmsg(&format!("m2392: skipped stable MAC for invalid interface name {interface}"));
+        return;
+    }
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 {
+        let e = std::io::Error::last_os_error();
+        let _ = skyward_sys::kmsg(&format!("m2392: open socket for SIOCSIFHWADDR failed: {e}"));
+        return;
+    }
+    let mut req: libc::ifreq = unsafe { std::mem::zeroed() };
+    for (dst, &src) in req.ifr_name.iter_mut().zip(name) {
+        *dst = src as _;
+    }
+    unsafe {
+        req.ifr_ifru.ifru_hwaddr.sa_family = libc::ARPHRD_ETHER;
+        for (dst, &src) in req.ifr_ifru.ifru_hwaddr.sa_data.iter_mut().zip(mac.iter()) {
+            *dst = src as _;
+        }
+    }
+    let rc = unsafe { libc::ioctl(fd, libc::SIOCSIFHWADDR as _, &req) };
+    let err = (rc < 0).then(std::io::Error::last_os_error);
+    unsafe { libc::close(fd) };
+    match err {
+        None => {
+            let _ = skyward_sys::kmsg(&format!(
+                "m2392: set stable MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} on {interface}",
+                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+            ));
+        }
+        Some(e) => {
+            let _ = skyward_sys::kmsg(&format!("m2392: SIOCSIFHWADDR failed on {interface}: {e}"));
+        }
+    }
+}
+
+/// The serial number, where the phone keeps it: a bootconfig entry on
+/// Android 12 and later, the kernel command line on older ones.
+fn serialno() -> Option<String> {
+    if let Ok(text) = fs::read_to_string("/proc/bootconfig") {
+        for line in text.lines() {
+            let mut parts = line.splitn(2, '=');
+            if parts.next().map(str::trim) != Some("androidboot.serialno") {
+                continue;
+            }
+            let Some(raw) = parts.next() else { continue };
+            let value = raw.trim().trim_matches('"');
+            if !value.is_empty() {
+                return Some(value.to_owned());
+            }
+        }
+    }
+    fs::read_to_string("/proc/cmdline").ok()?.split_whitespace().find_map(|token| {
+        token.strip_prefix("androidboot.serialno=").map(|v| v.trim_matches('"').to_owned())
+    })
+}
+
+/// m2392: FNV-1a 64-bit hash of the serial number with locally administered prefix 0x02.
+fn derived_mac() -> [u8; 6] {
+    let seed = serialno().unwrap_or_else(|| "m2392-skyward".to_owned());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in seed.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let h = hash.to_le_bytes();
+    [0x02, h[0], h[1], h[2], h[3], h[4]]
 }

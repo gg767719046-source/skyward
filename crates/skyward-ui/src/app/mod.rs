@@ -1419,6 +1419,8 @@ pub struct App {
     split: Option<split::Split>,
     /// How round the screen's corners are, in pixels.
     corners: f32,
+    // m2392: optional per-device status bar inset override (x, right, bolt_right, cy in dp).
+    status_bar: Option<(f32, f32, f32, f32)>,
     dirty: bool,
     w: u32,
     h: u32,
@@ -1500,6 +1502,7 @@ impl App {
             backdrop: None,
             split,
             corners: 0.0,
+            status_bar: None,
             dirty: true,
             w,
             h,
@@ -1582,13 +1585,25 @@ impl App {
         self.corners = radius;
     }
 
+    // m2392: override status bar placement without altering upstream default Theme metrics/tests.
+    pub fn set_status_bar(&mut self, x_dp: f32, right_dp: f32, bolt_right_dp: f32, cy_dp: f32) {
+        self.status_bar = Some((x_dp, right_dp, bolt_right_dp, cy_dp));
+    }
+
     pub fn theme(&self) -> Theme {
         let w = self.pane_w();
-        if self.state.dark {
+        let mut t = if self.state.dark {
             Theme::dark(w, self.h, self.px_per_dp)
         } else {
             Theme::light(w, self.h, self.px_per_dp)
+        };
+        if let Some((x, right, bolt_right, cy)) = self.status_bar {
+            t.m.status_x = t.m.dp(x);
+            t.m.status_right = t.m.dp(right);
+            t.m.status_bolt_right = t.m.dp(bolt_right);
+            t.m.status_cy = t.m.dp(cy);
         }
+        t
     }
 
     pub fn screen(&self) -> Screen {

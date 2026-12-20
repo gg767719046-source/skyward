@@ -83,7 +83,10 @@ fn read(path: &Path) -> Result<(Held, Vec<u8>)> {
     image::drop_cache(&file).with_context(|| format!("drop the cached pages of {}", path.display()))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).with_context(|| format!("read {}", path.display()))?;
-    let skyward = image::is_skyward(&mut Cursor::new(&bytes)).with_context(|| format!("look into {}", path.display()))?;
+    // m2392: Stock Flyme recovery_a reports a v4 boot image header_size of 1580
+    // instead of 1584, which abootimg-oxide rejects. Treat an unparseable header
+    // as non-Skyward so inspecting the other slot does not abort holding this one.
+    let skyward = image::is_skyward(&mut Cursor::new(&bytes)).unwrap_or(false);
     Ok((Held { digest: Sha256::digest(&bytes).into(), skyward }, bytes))
 }
 
