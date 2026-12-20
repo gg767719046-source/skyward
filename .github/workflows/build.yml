@@ -95,12 +95,17 @@ jobs:
       - id: list
         env:
           DEVICE: ${{ inputs.device }}
+          # The devices a release publishes, comma separated. Change it in
+          # Settings -> Secrets and variables -> Actions -> Variables as
+          # RELEASE_DEVICES, without touching this file; it falls back to
+          # m2392 alone, so a tag publishes only the phone this fork is for.
+          RELEASE_DEVICES: ${{ vars.RELEASE_DEVICES || 'm2392' }}
         run: |
           if [ -n "$DEVICE" ]; then
             test -f "devices/$DEVICE.toml"
             echo "devices=$(jq -nc --arg device "$DEVICE" '[$device]')" >> "$GITHUB_OUTPUT"
           else
-            echo "devices=$(basename -s .toml devices/*.toml | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+            echo "devices=$(printf '%s' "$RELEASE_DEVICES" | tr -d ' ' | jq -Rc 'split(",") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
           fi
 
   recovery:
@@ -125,13 +130,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p stock
+          # m2392 builds on the stock Flyme recovery: Flyme's own
+          # update_engine_sideload, with one four byte change that lets it
+          # delete the snapshot images it created itself while running in
+          # recovery. Without it the cleanup step fails, the fall back to
+          # writing the target slot directly never starts, and a full OTA
+          # package stops at 0%. Nothing else is added or replaced, and the
+          # rest of the ramdisk is byte for byte as Flyme shipped it. It is
+          # the whole partition, AVB footer and all, and is kept under the
+          # name every device uses, so the steps after this one need no
+          # special case.
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            gh release download m2392-stock-recovery-base \
-              -R gg767719046-source/skyward-m2392 \
-              --pattern "Flyme12.5.1.0A-recovery.img" \
+            gh release download stock-recovery \
+              -R gg767719046-source/skyward \
+              --pattern "recovery_m2392_official_ue.img" \
               --dir stock
+            mv stock/recovery_m2392_official_ue.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=4fbef94114465df59b4f6ccade7fbb4aae343eb9fc9718671b959e42ff0dbbd0" >> "$GITHUB_OUTPUT"
+            echo "recovery=ec3a79b9ea0afea370b1e41bce364838a2587d667fd03bba80e8a77b164b5f4a" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
@@ -150,32 +166,24 @@ jobs:
       - name: Check the stock recovery
         env:
           RECOVERY: ${{ steps.stock.outputs.recovery }}
-        run: |
-          if [ "${{ matrix.device }}" = "m2392" ]; then
-            echo "$RECOVERY  stock/Flyme12.5.1.0A-recovery.img" | sha256sum --check
-          else
-            echo "$RECOVERY  stock/recovery.img" | sha256sum --check
-          fi
+        run: echo "$RECOVERY  stock/recovery.img" | sha256sum --check
       - name: Pack the recovery
         id: pack
         env:
           DEVICE: ${{ matrix.device }}
           STOCK: ${{ steps.stock.outputs.version }}
         run: |
-          # m2392: Use workspace version from Cargo.toml when not triggered by a tag
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"; fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
           name="skyward-$version-$DEVICE-$STOCK"
           mkdir out
 
-          BASE_IMG="stock/recovery.img"
           MODULE_ARGS=()
           if [ "$DEVICE" = "m2392" ]; then
-            BASE_IMG="stock/Flyme12.5.1.0A-recovery.img"
             test -s resources/modules/cnss2_m2392.ko
             MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
           fi
 
-          tools/skyward-pack recovery --stock "$BASE_IMG" --binary tools/skyward --system-init tools/system-init \
+          tools/skyward-pack recovery --stock "stock/recovery.img" --binary tools/skyward --system-init tools/system-init \
             --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
             --mono-license resources/fonts/KirkMono-OFL.txt "${MODULE_ARGS[@]}" --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
@@ -197,7 +205,7 @@ jobs:
   release:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: [tag, check, recovery]
+    needs: [tag, check, devices, recovery]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -222,10 +230,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          DEVICES: ${{ needs.devices.outputs.devices }}
         run: |
           zips=()
-          for config in devices/*.toml; do
-            device=$(basename "$config" .toml)
+          for device in $(printf '%s' "$DEVICES" | jq -r '.[]'); do
+            config="devices/$device.toml"
             model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
             zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
             zips+=("$zip#$model ($device)")
