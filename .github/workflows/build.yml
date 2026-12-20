@@ -233,10 +233,16 @@ jobs:
           DEVICES: ${{ needs.devices.outputs.devices }}
         run: |
           zips=()
+          files=()
           for device in $(printf '%s' "$DEVICES" | jq -r '.[]'); do
             config="devices/$device.toml"
             model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
             zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
             zips+=("$zip#$model ($device)")
+            files+=("$zip")
           done
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS
+          # A release made by hand on this tag is already there: fill it with
+          # what was built rather than stopping, so a tag made in the browser
+          # publishes as one made on the command line does.
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS \
+            || gh release upload "$GITHUB_REF_NAME" "${files[@]}" images/SHA256SUMS --clobber
