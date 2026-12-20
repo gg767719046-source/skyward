@@ -594,7 +594,10 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
     detach_once(ctx)?;
     // update_engine mounts /metadata itself, as in the stock recovery, keeps
     // the update's state there, and unmounts it when done. The recovery
-    // reads the state from it read-only again afterwards.
+    // reads the state from it read-only again afterwards. The snapshot state
+    // an abandoned run left behind is cleared while the recovery still holds
+    // the mount, so the engine finds an empty directory when it takes over.
+    clear_snapshot_leftovers();
     let metadata = Path::new(METADATA);
     if skyward_block::mount::is_mount_point(metadata)? {
         skyward_block::mount::umount(metadata)?;
@@ -657,6 +660,66 @@ fn remount_metadata() -> Result<()> {
         skyward_block::mount::mount_ro(&Path::new(skyward_block::BY_NAME).join("metadata"), metadata)?;
     }
     Ok(())
+}
+
+/// m2392: empty the snapshot state an abandoned run left behind, in the mount the recovery
+/// still holds before update_engine takes it over. This build aborts at Engine(7) when
+/// CancelUpdate() finds /metadata/ota/state present while the snapshot state it names is gone,
+/// and booting the installed system only zeroes that file, so the leftovers survive until
+/// something clears them. Reached only past the refusal above for a pending update, so no merge
+/// loses the state it needs. The recovery writes the target slot directly and consumes no
+/// snapshot state of its own, so what is cleared here is never needed again.
+fn clear_snapshot_leftovers() {
+    if let Err(e) = clear_metadata_state() {
+        let _ = kmsg(&format!("install: the snapshot state under /metadata not cleared: {e:#}"));
+    }
+    if let Err(e) = clear_data_state() {
+        let _ = kmsg(&format!("install: the snapshot state under /data not cleared: {e:#}"));
+    }
+}
+
+/// m2392: /metadata/ota and /metadata/gsi/ota hold the state libsnapshot left behind, and
+/// /metadata/ota/snapshots must stay as a folder the engine can open, empty.
+fn clear_metadata_state() -> Result<()> {
+    let metadata = Path::new(METADATA);
+    ensure!(
+        skyward_block::mount::is_mount_point(metadata)?,
+        "{} is not mounted",
+        metadata.display()
+    );
+    skyward_block::mount::remount_writable(metadata, true)?;
+    let cleared = empty_snapshot_state(metadata);
+    let read_only = skyward_block::mount::remount_writable(metadata, false);
+    cleared.and(read_only)
+}
+
+fn empty_snapshot_state(metadata: &Path) -> Result<()> {
+    // /metadata/gsi/dsu holds an installed DSU image, so only the ota folder there goes.
+    remove_if_there(&metadata.join("ota"))?;
+    remove_if_there(&metadata.join("gsi/ota"))?;
+    let snapshots = metadata.join("ota/snapshots");
+    fs::create_dir_all(&snapshots).with_context(|| format!("make {}", snapshots.display()))
+}
+
+/// m2392: the third cow location, /data/gsi/ota, is written by a DSU or a system-side install.
+/// It is reachable only while the data partition is open, and an install that writes
+/// partitions may run with it closed, so leaving it as it is gets said in the kernel log.
+fn clear_data_state() -> Result<()> {
+    let gsi = Path::new(DATA).join("gsi/ota");
+    if !skyward_block::mount::is_mount_point(Path::new(DATA))? {
+        let _ = kmsg("install: /data is closed, so /data/gsi/ota is left as it is");
+        return Ok(());
+    }
+    remove_if_there(&gsi)
+}
+
+/// Remove `dir` whole, taking a folder that is not there as already removed.
+fn remove_if_there(dir: &Path) -> Result<()> {
+    match fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("remove {}", dir.display())),
+    }
 }
 
 /// The phone, and the system on it as its mounted partitions tell.
