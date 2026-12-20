@@ -141,7 +141,7 @@ jobs:
           # name every device uses, so the steps after this one need no
           # special case.
           if [ "${{ matrix.device }}" = "m2392" ]; then
-            gh release download stock-recovery \
+            gh release download stock-recovery-base \
               -R gg767719046-source/skyward \
               --pattern "recovery_m2392_official_ue.img" \
               --dir stock
