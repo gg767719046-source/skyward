@@ -150,7 +150,7 @@ jobs:
               --dir stock
             mv stock/Flyme12.5.1.0A_recovery_fixed.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=09df2c884ecc39b8aac758acb6073e3bad381669616c251d147cdc79c3023aa8" >> "$GITHUB_OUTPUT"
+            echo "recovery=5120a0d6ab00c3ef07c20615299fea3235c395abd2a87cbb9688ae883546b7c4" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
