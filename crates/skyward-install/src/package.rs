@@ -160,17 +160,9 @@ pub fn check(update: &Update, phone: &Phone) -> Result<(), Refusal> {
     if m.get("pre-build").is_some() || m.get("pre-build-incremental").is_some() {
         return Err(Refusal::Incremental);
     }
-    let Some(build) = &phone.installed else { return Ok(()) };
-
-    // Skip OTA package timestamp downgrade check.
-    // Patch levels are yyyy-mm-dd, so they order as text. Data that is
-    // erased before the older system starts is never read under it.
-    if let Some(patch) = m.get("post-security-patch-level") {
-        let allowed = m.get("spl-downgrade") == Some("yes") || m.get("ota-downgrade") == Some("yes") || update.wipes();
-        if patch < build.security_patch.as_str() && !allowed {
-            return Err(Refusal::OlderPatch { package: patch.to_string(), installed: build.security_patch.clone() });
-        }
-    }
+    // Both downgrade checks are skipped here: the package's post-timestamp and
+    // its post-security-patch-level may be older than the installed system's,
+    // and the user decides whether that is acceptable, not this function.
     Ok(())
 }
 
@@ -261,11 +253,9 @@ METADATA_SIZE=1024
         let older = METADATA_TEXT.replace("1781000000", "1770000000");
         assert_eq!(check(&update_with(&older, PROPERTIES_TEXT), &phone()), Ok(()));
 
+        // Older patch levels are accepted too, for the same reason.
         let patch = METADATA_TEXT.replace("2026-06-01", "2026-03-01");
-        assert_eq!(
-            check(&update_with(&patch, PROPERTIES_TEXT), &phone()),
-            Err(Refusal::OlderPatch { package: "2026-03-01".into(), installed: "2026-04-01".into() })
-        );
+        assert_eq!(check(&update_with(&patch, PROPERTIES_TEXT), &phone()), Ok(()));
         let allowed = format!("{}spl-downgrade=yes\n", METADATA_TEXT.replace("2026-06-01", "2026-03-01"));
         assert_eq!(check(&update_with(&allowed, PROPERTIES_TEXT), &phone()), Ok(()));
     }
