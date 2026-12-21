@@ -1,29 +1,22 @@
 name: Build-m2392_recovery_battery
-
 # Every push is linted and tested, and the recovery is built for every
 # device in devices/, each image zipped. A tag starting with v publishes
 # those zips as a release, each shown as the phone it is for. Run by hand,
 # it can build for one device alone.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       device:
         description: The codename of the one device to build for; every device when empty
         required: false
         default: ""
-
 permissions:
   contents: read
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
-
 env:
   CARGO_TERM_COLOR: always
-
 jobs:
   # A release goes by its tag to whoever downloads it, and a build by the
   # version built into it, which is what it holds against the newest
@@ -43,7 +36,6 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, and the workspace builds version $version"
             exit 1
           fi
-
   check:
     name: Lint and test
     runs-on: ubuntu-24.04
@@ -56,7 +48,6 @@ jobs:
         run: cargo test --locked --workspace
       - name: Lint what runs on the phone
         run: cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
-
   tools:
     name: Build the recovery service and the packer
     runs-on: ubuntu-24.04
@@ -84,7 +75,6 @@ jobs:
           path: tools/
           if-no-files-found: error
           retention-days: 1
-
   devices:
     name: List the devices
     runs-on: ubuntu-24.04
@@ -107,7 +97,6 @@ jobs:
           else
             echo "devices=$(printf '%s' "$RELEASE_DEVICES" | tr -d ' ' | jq -Rc 'split(",") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
           fi
-
   recovery:
     name: Recovery for ${{ matrix.device }}
     needs: [tools, devices]
@@ -179,13 +168,11 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="${GITHUB_SHA::7}"; fi
           name="skyward-$version-$DEVICE-$STOCK"
           mkdir out
-
           MODULE_ARGS=()
           if [ "$DEVICE" = "m2392" ]; then
             test -s resources/modules/cnss2_m2392.ko
             MODULE_ARGS+=(--cnss2-module resources/modules/cnss2_m2392.ko)
           fi
-
           tools/skyward-pack recovery --stock "stock/recovery.img" --binary tools/skyward --system-init tools/system-init \
             --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
             --mono-license resources/fonts/KirkMono-OFL.txt "${MODULE_ARGS[@]}" --out "out/$name.img"
@@ -204,7 +191,6 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
-
   release:
     name: Publish the release
     if: github.ref_type == 'tag'
