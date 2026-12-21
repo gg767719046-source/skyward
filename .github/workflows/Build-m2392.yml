@@ -1,4 +1,4 @@
-name: Build-m2392_recovery_battery
+name: Build-m2392
 # Every push is linted and tested, and the recovery is built for every
 # device in devices/, each image zipped. A tag starting with v publishes
 # those zips as a release, each shown as the phone it is for. Run by hand,
