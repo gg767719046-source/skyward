@@ -161,19 +161,17 @@ pub fn check(update: &Update, phone: &Phone) -> Result<(), Refusal> {
         return Err(Refusal::Incremental);
     }
     let Some(build) = &phone.installed else { return Ok(()) };
-    // Going back to an older system is the package's to ask for, with
-    // ota-downgrade, or it may erase the data the older system would
-    // misread. A package that asks for neither may install the version
-    // already there again, and nothing older.
-    let back = m.get("ota-downgrade") == Some("yes") || update.wipes();
+    // A full package may install the version already there again; going
+    // back needs a package made for the build it leaves, an incremental
+    // one.
     let timestamp = m.get("post-timestamp").and_then(|t| t.parse().ok()).unwrap_or(0);
-    if timestamp < build.timestamp && !back {
+    if timestamp < build.timestamp {
         return Err(Refusal::Older { package: timestamp, installed: build.timestamp });
     }
     // Patch levels are yyyy-mm-dd, so they order as text. Data that is
     // erased before the older system starts is never read under it.
     if let Some(patch) = m.get("post-security-patch-level") {
-        let allowed = back || m.get("spl-downgrade") == Some("yes");
+        let allowed = m.get("spl-downgrade") == Some("yes") || m.get("ota-downgrade") == Some("yes") || update.wipes();
         if patch < build.security_patch.as_str() && !allowed {
             return Err(Refusal::OlderPatch { package: patch.to_string(), installed: build.security_patch.clone() });
         }
@@ -275,21 +273,6 @@ METADATA_SIZE=1024
         );
         let allowed = format!("{}spl-downgrade=yes\n", METADATA_TEXT.replace("2026-06-01", "2026-03-01"));
         assert_eq!(check(&update_with(&allowed, PROPERTIES_TEXT), &phone()), Ok(()));
-    }
-
-    #[test]
-    fn a_package_may_ask_to_go_back_to_an_older_system() {
-        let older = METADATA_TEXT.replace("1781000000", "1770000000");
-        let refused = Refusal::Older { package: 1_770_000_000, installed: 1_778_243_655 };
-        assert_eq!(check(&update_with(&older, PROPERTIES_TEXT), &phone()), Err(refused.clone()), "asked for nothing");
-        let asked = format!("{older}ota-downgrade=yes\n");
-        assert_eq!(check(&update_with(&asked, PROPERTIES_TEXT), &phone()), Ok(()), "the package says it may go back");
-        let wipe = format!("{older}ota-wipe=yes\n");
-        assert_eq!(check(&update_with(&wipe, PROPERTIES_TEXT), &phone()), Ok(()), "the data it could not read is erased");
-        let powerwash = update_with(&older, &format!("{PROPERTIES_TEXT}POWERWASH=1\n"));
-        assert_eq!(check(&powerwash, &phone()), Ok(()), "erasing is asked of the user, not refused");
-        let patch_only = format!("{older}spl-downgrade=yes\n");
-        assert_eq!(check(&update_with(&patch_only, PROPERTIES_TEXT), &phone()), Err(refused), "a patch level that may go back is not a system that may");
     }
 
     #[test]
