@@ -165,10 +165,7 @@ pub fn check(update: &Update, phone: &Phone) -> Result<(), Refusal> {
     // back needs a package made for the build it leaves, an incremental
     // one.
     let timestamp = m.get("post-timestamp").and_then(|t| t.parse().ok()).unwrap_or(0);
-    if timestamp < build.timestamp {
-        return Err(Refusal::Older { package: timestamp, installed: build.timestamp });
-    }
-    // Patch levels are yyyy-mm-dd, so they order as text. Data that is
+    // Skip OTA package timestamp downgrade check.    // Patch levels are yyyy-mm-dd, so they order as text. Data that is
     // erased before the older system starts is never read under it.
     if let Some(patch) = m.get("post-security-patch-level") {
         let allowed = m.get("spl-downgrade") == Some("yes") || m.get("ota-downgrade") == Some("yes") || update.wipes();
