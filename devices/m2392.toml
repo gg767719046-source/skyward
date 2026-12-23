@@ -15,7 +15,6 @@ diagonal = 6.79
 corner_radius = 65
 
 [modules]
-# Search the recovery ramdisk first so the bundled CNSS2 module can override the stock module.
 sources = ["vendor_boot", "vendor_dlkm", "vendor"]
 # Goodix Berlin-D (goodix_ts) is already in our k618 vendor_boot
 # modules.load.recovery; listing it here ensures it is also loaded if a
