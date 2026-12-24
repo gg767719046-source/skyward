@@ -135,11 +135,11 @@ jobs:
           if [ "${{ matrix.device }}" = "m2392" ]; then
             gh release download stock-recovery-base \
               -R gg767719046-source/skyward \
-              --pattern "Flyme12.5.1.0A_recovery_fixed2.img" \
+              --pattern "Flyme12.5.1.0A_recovery_fixed3.img" \
               --dir stock
-            mv stock/Flyme12.5.1.0A_recovery_fixed2.img stock/recovery.img
+            mv stock/Flyme12.5.1.0A_recovery_fixed3.img stock/recovery.img
             echo "version=Flyme12.5.1.0A" >> "$GITHUB_OUTPUT"
-            echo "recovery=11971917ae98b0b8d4397d4947cb2688c279564f574e3bafda8cf98e9952d5a7" >> "$GITHUB_OUTPUT"
+            echo "recovery=be61c57db5dbea9de4643a4345e9801f8d8d1ea697e0b641b054895ced08fd01" >> "$GITHUB_OUTPUT"
           else
             tools/skyward-pack stock --config "devices/${{ matrix.device }}.toml" >> "$GITHUB_OUTPUT"
           fi
